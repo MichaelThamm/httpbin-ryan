@@ -1,0 +1,81 @@
+name: Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate-onboarding:
+    name: Validate Onboarding Module
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v6.0.1
+      - name: Setup K8s and registry
+        timeout-minutes: 10
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y docker-ce docker-ce-cli
+          sudo snap install --classic concierge
+          sudo concierge prepare -p k8s --charmcraft-channel latest/edge --rockcraft-channel latest/edge
+          PREFSRC=$(ip -4 -j route get 2.2.2.2 | jq -r '.[] | .prefsrc')
+          sudo k8s set load-balancer.cidrs=$PREFSRC/32
+          curl https://raw.githubusercontent.com/canonical/spring-petclinic/refs/heads/resources/registry.yaml | kubectl apply -f -
+      - name: Build rock
+        timeout-minutes: 30
+        run: |
+          rockcraft pack
+          # We may run out of space.
+          lxc delete --project rockcraft -f $(lxc list --project rockcraft --format csv -c n)
+        env:
+          ROCKCRAFT_ENABLE_EXPERIMENTAL_EXTENSIONS: 1
+      - name: Build charm
+        timeout-minutes: 30
+        run: |
+          charmcraft pack
+        working-directory: ./charm
+      - name: Upload rock to local registry
+        timeout-minutes: 5
+        run: |
+          ROCK_FILE=$(ls *.rock)
+          echo "Rock file: $ROCK_FILE"
+          rockcraft.skopeo --insecure-policy copy \
+            --dest-tls-verify=false \
+            oci-archive:$ROCK_FILE \
+            docker://localhost:32000/httpbin:0.1
+          # Verify the rock is in the registry
+          curl -s http://localhost:32000/v2/httpbin/tags/list
+      - name: Create Juju model
+        run: |
+          # Juju is already installed and bootstrapped via concierge
+          juju add-model test-model
+      - name: Deploy httpbin charm
+        run: |
+          CHARM_FILE=$(ls ./charm/*.charm)
+          echo "Charm file: $CHARM_FILE"
+          juju deploy $CHARM_FILE httpbin --resource flask-app-image=localhost:32000/httpbin:0.1
+          juju deploy traefik-k8s --trust
+          juju integrate httpbin traefik-k8s
+          juju wait-for application httpbin --query='status=="active"' --timeout=15m
+          juju wait-for application traefik-k8s --query='status=="active"' --timeout=151m
+      - name: Check that it works.
+        run: |
+          # Get the httpbin url.
+          HTTPBIN_URL=$(juju run traefik-k8s/0 show-proxied-endpoints --format json | jq -r '."traefik-k8s/0"."results"."proxied-endpoints"' | jq -r '."httpbin".url')
+          # Hit the database. It will return 500 if it does not work.
+          juju config httpbin max-content-length=1000000
+          curl --retry 5 --retry-delay 5 --retry-all-errors --fail --connect-timeout 5 --max-time 10 -v "${HTTPBIN_URL}/"
+          # This should work
+          status=$(python3 -c "import sys; sys.stdout.buffer.write(b'x' * 600000)" | curl -s -o /dev/null -w "%{http_code}\n" -X POST "${HTTPBIN_URL}/post" -H "Content-Type: text/plain" --data-binary @-)
+          [[ "$status" == "200" ]] && echo "PASS" || echo "FAIL (got $status)"
+          juju config httpbin max-content-length=10000
+          curl --retry 5 --retry-delay 5 --retry-all-errors --fail --connect-timeout 5 --max-time 10 -v "${HTTPBIN_URL}/"
+          # This should fail
+          status=$(python3 -c "import sys; sys.stdout.buffer.write(b'x' * 600000)" | curl -s -o /dev/null -w "%{http_code}\n" -X POST "${HTTPBIN_URL}/post" -H "Content-Type: text/plain" --data-binary @-)
+          [[ "$status" == "413" ]] && echo "PASS" || echo "FAIL (got $status)"
+      - name: Setup tmate session on failure
+        if: ${{ failure() || runner.debug }}
+        timeout-minutes: 30
+        uses: mxschmitt/action-tmate@v3
