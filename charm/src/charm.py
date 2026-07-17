@@ -34,11 +34,6 @@ class HttpbinCharm(paas_charm.flask.Charm):
             args: passthrough to CharmBase.
         """
         super().__init__(*args)
-        self.framework.observe(self.on.config_changed, self._on_httpbin_config_changed)
-
-    def _on_httpbin_config_changed(self, _: ops.EventBase) -> None:
-        """Ensure latest config is applied immediately to the workload process."""
-        self.restart()
 
 
 if __name__ == "__main__":
