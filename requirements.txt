@@ -1,1 +1,6 @@
-flask
+brotlicffi
+decorator
+flasgger
+flask >= 2.2.4
+six
+werkzeug >= 2.2.2

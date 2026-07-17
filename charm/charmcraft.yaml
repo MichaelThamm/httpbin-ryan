@@ -1,0 +1,24 @@
+name: httpbin
+type: charm
+title: httpbin
+summary: HTTP Request and Response Service.
+description: |
+  A Kubernetes charm that deploys the httpbin HTTP Request and Response
+  Service, built with the flask-framework extension.
+
+base: ubuntu@22.04
+platforms:
+  amd64:
+
+extensions:
+  - flask-framework
+
+config:
+  options:
+    max-content-length:
+      type: int
+      description: >
+        Maximum allowed size, in bytes, of an incoming request body. Requests
+        with a larger payload are rejected with a 413 response. This is exposed
+        to the Flask application as the FLASK_MAX_CONTENT_LENGTH environment
+        variable, which sets Flask's MAX_CONTENT_LENGTH configuration option.

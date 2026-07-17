@@ -21,7 +21,8 @@ jobs:
           sudo snap install --classic concierge
           sudo concierge prepare -p k8s --charmcraft-channel latest/edge --rockcraft-channel latest/edge
           PREFSRC=$(ip -4 -j route get 2.2.2.2 | jq -r '.[] | .prefsrc')
-          sudo k8s set load-balancer.cidrs=$PREFSRC/32
+          LB_CIDR=$(echo "$PREFSRC" | awk -F. '{print $1"."$2"."$3".0/24"}')
+          sudo k8s set load-balancer.cidrs=$LB_CIDR
           curl https://raw.githubusercontent.com/canonical/spring-petclinic/refs/heads/resources/registry.yaml | kubectl apply -f -
       - name: Build rock
         timeout-minutes: 30
@@ -59,7 +60,7 @@ jobs:
           juju deploy traefik-k8s --trust
           juju integrate httpbin traefik-k8s
           juju wait-for application httpbin --query='status=="active"' --timeout=15m
-          juju wait-for application traefik-k8s --query='status=="active"' --timeout=151m
+          juju wait-for application traefik-k8s --query='status=="active"' --timeout=15m
       - name: Check that it works.
         run: |
           # Get the httpbin url.
