@@ -59,8 +59,8 @@ jobs:
           juju deploy $CHARM_FILE httpbin --resource flask-app-image=localhost:32000/httpbin:0.1
           juju deploy traefik-k8s --trust
           juju integrate httpbin traefik-k8s
-          juju wait-for application httpbin --query='status=="active"' --timeout=10m
-          juju wait-for application traefik-k8s --query='status=="active"' --timeout=10m
+          juju wait-for application httpbin --query='status=="active"' --timeout=5m
+          juju wait-for application traefik-k8s --query='status=="active"' --timeout=5m
       - name: Check that it works.
         run: |
           # Get the httpbin url.
